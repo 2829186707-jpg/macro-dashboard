@@ -1460,7 +1460,7 @@
   var rb = el("reloadBtn");
   if(rb) rb.addEventListener("click", function(){ fetchQuotes(); });
   route();
-  (function(){ var crd=document.getElementById("coreRateD"); if(!crd){return;} var m=document.getElementById("sec27"); if(m){ var d=m.getBoundingClientRect().top-crd.getBoundingClientRect().top; crd.scrollTop=crd.scrollTop+d-2; } else { crd.scrollTop=crd.scrollHeight; } })();
+  (function(){ var crd=document.getElementById("coreRateD"); if(!crd){return;} var marks=crd.querySelectorAll('[id^="sec"]'), m=marks.length?marks[marks.length-1]:null; if(m){ var d=m.getBoundingClientRect().top-crd.getBoundingClientRect().top; crd.scrollTop=crd.scrollTop+d-2; } else { crd.scrollTop=crd.scrollHeight; } })();
 })();
 </script>
 <script>
