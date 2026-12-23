@@ -22,6 +22,12 @@
   .head .sub{color:var(--sub);font-size:12px;margin-top:6px;}
   .stamp{font-size:12px;color:var(--sub);text-align:right;line-height:1.7;}
   .stamp b{color:var(--accent);font-weight:600;}
+  .stale-banner{margin-top:14px;padding:10px 14px;border:1px solid rgba(240,180,41,.45);border-left:3px solid #f0b429;border-radius:8px;background:rgba(240,180,41,.07);color:#d8c08a;font-size:12.5px;line-height:1.65;}
+  .stale-banner b{color:#f0b429;font-weight:600;}
+  .sync-tip{margin-top:6px;font-size:11.5px;color:var(--sub);text-align:right;line-height:1.5;}
+  .sync-tip.good{color:#4ade80;}
+  .sync-tip.bad{color:#ff6b60;font-weight:600;}
+  .sync-tip.warn{color:#f0b429;}
   /* Tab */
   .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-top:16px;border-bottom:1px solid var(--border);}
   .tab{display:inline-block;padding:9px 18px;font-size:13.5px;font-weight:600;color:var(--sub);text-decoration:none;border-radius:10px 10px 0 0;border:1px solid transparent;border-bottom:none;cursor:pointer;user-select:none;}
@@ -176,8 +182,10 @@
     </div>
     <div class="stamp" id="stampBox">加载中…</div>
   </header>
+  <div class="sync-tip" id="syncTip"></div>
 
   <!-- ===== Tab 导航 ===== -->
+  <div class="stale-banner" id="staleBanner" style="display:none"></div>
   <nav class="tabs">
     <a class="tab active" data-tab="overview" href="#overview">总览<span class="cnt">指标 / 概率 / 利率路径</span></a>
     <a class="tab" data-tab="calendar" href="#calendar">宏观日历<span class="cnt" id="calCnt"></span></a>
@@ -1285,7 +1293,21 @@
     if(nxt){
       var leftMs2 = Date.parse(nxt.iso)-now;
       var days2 = leftMs2>=86400000 ? "约 "+Math.ceil(leftMs2/86400000)+" 天" : (leftMs2>=3600000 ? "约 "+Math.floor(leftMs2/3600000)+" 小时 "+Math.round((leftMs2%3600000)/60000)+" 分钟" : "不足 1 小时");
-      el("stampBox").innerHTML = "数据快照：<b>"+D.stamp+"</b> "+D.stampTime+"（北京时间）<br>下一场 FOMC：<b>"+nxt.mo+nxt.day+"</b> · 北京时间 "+(nxt.iso.slice(11,16))+" 决议（"+days2+"后）";
+      var nowD = new Date(now);
+      var stampAt = Date.parse(D.stamp+"T"+(D.stampTime||"00:00")+":00+08:00");
+      var staleDays = isNaN(stampAt) ? 0 : Math.max(0, Math.floor((now-stampAt)/86400000));
+      var nowTxt = nowD.getFullYear()+"-"+("0"+(nowD.getMonth()+1)).slice(-2)+"-"+("0"+nowD.getDate()).slice(-2)+" "+("0"+nowD.getHours()).slice(-2)+":"+("0"+nowD.getMinutes()).slice(-2);
+      var staleTxt = staleDays>0 ? ' <span style="color:#f0b429;font-weight:600;">（研判滞后 '+staleDays+' 天）</span>' : ' <span style="color:#4ade80;font-weight:600;">（研判最新）</span>';
+      el("stampBox").innerHTML = "行情：<b>"+nowTxt+"</b> 实时（60 秒自动刷新） · 研判快照：<b>"+D.stamp+"</b> "+D.stampTime+staleTxt+"<br>下一场 FOMC：<b>"+nxt.mo+nxt.day+"</b> · 北京时间 "+(nxt.iso.slice(11,16))+" 决议（"+days2+"后）";
+      var sb = el("staleBanner");
+      if(sb){
+        if(staleDays>1){
+          sb.style.display = "block";
+          sb.innerHTML = "⚠ 本页分两层：<b>实时行情</b>（美债、美元、美股、油、金）每 60 秒自动抓取；<b>FOMC 三档概率、宏观日历尾部与全部文字研判</b>是 "+D.stamp+" "+D.stampTime+" 的人工快照，已滞后 <b>"+staleDays+" 天</b>，不含此后的会议定价与事件。研判层需人工核验后整段替换，系统不会自动生成。";
+        }else{
+          sb.style.display = "none";
+        }
+      }
     }
     /* 面板一：下一场 */
     el("fwH1").innerHTML = nxt ? nxt.mo+nxt.day+" FOMC 会议<span class=\"mtg\">北京时间 "+(nxt.iso.slice(11,16))+" 决议"+(nxt.sep?" · 带点阵图":"")+"</span>" : "暂无已排期会议";
@@ -1438,7 +1460,45 @@
   var rb = el("reloadBtn");
   if(rb) rb.addEventListener("click", function(){ fetchQuotes(); });
   route();
-  (function(){ var crd=document.getElementById("coreRateD"); if(!crd){return;} var m=document.getElementById("sec27"); if(m){ var d=m.getBoundingClientRect().top-crd.getBoundingClientRect().top; crd.scrollTop=crd.scrollTop+d-2; } else { crd.scrollTop=crd.scrollHeight; } })();
+  (function(){ var crd=document.getElementById("coreRateD"); if(!crd){return;} var marks=crd.querySelectorAll('[id^="sec"]'), m=marks.length?marks[marks.length-1]:null; if(m){ var d=m.getBoundingClientRect().top-crd.getBoundingClientRect().top; crd.scrollTop=crd.scrollTop+d-2; } else { crd.scrollTop=crd.scrollHeight; } })();
+})();
+</script>
+<script>
+(function(){
+  var tip = document.getElementById("syncTip");
+  if(!tip) return;
+  var lastSig = null, firstRun = true;
+
+  function render(d){
+    var l = d.local_now || d.local || "?", rm = d.remote || "?", behind = d.behind || 0;
+    var sig = l + "|" + behind;
+    if(!firstRun && lastSig !== null && sig !== lastSig && behind === 0){
+      tip.className = "sync-tip good";
+      tip.textContent = "\u2713 \u5df2\u540c\u6b65\u5230 "+l+"\uff0c\u6309 F5 \u5237\u65b0\u53ef\u770b\u5230\u65b0\u5185\u5bb9";
+    } else if(behind > 0){
+      tip.className = "sync-tip bad";
+      tip.textContent = "\u26a0 \u4ed3\u5e93\u5df2\u6709\u65b0\u7248\uff08"+rm+"\uff09\uff0c\u672c\u5730\u4ecd\u662f "+l+"\uff0c\u843d\u540e "+behind+" \u4e2a\u63d0\u4ea4 \u2014\u2014 \u672c\u9875\u5185\u5bb9\u4e0d\u662f\u6700\u65b0\u7684\uff0c\u7b49\u4e0b\u4e00\u6b21\u540c\u6b65\uff08\u6bcf 10 \u5206\u949f\uff09\u6216\u624b\u52a8 git pull";
+    } else if(d.ok === true){
+      tip.className = "sync-tip good";
+      tip.textContent = "\u2713 \u5df2\u4e0e\u4ed3\u5e93\u540c\u6b65 \u00b7 "+l+(d.pulled?"\uff08\u672c\u8f6e\u521a\u62c9\u53d6\uff09":"")+(d.ts?" \u00b7 \u6821\u9a8c "+d.ts:"");
+    } else if(d.ok === false){
+      tip.className = "sync-tip warn";
+      tip.textContent = "\u540c\u6b65\u5f02\u5e38\uff1a"+(d.msg||"\u672a\u77e5")+(behind?("\uff08\u4ed3\u5e93\u9886\u5148 "+behind+" \u4e2a\u63d0\u4ea4\uff09"):"");
+    } else {
+      tip.className = "sync-tip";
+      tip.textContent = "\u540c\u6b65\u72b6\u6001\u672a\u77e5"+(d.msg?("\uff1a"+d.msg):"\uff08\u540c\u6b65\u4efb\u52a1\u8fd8\u6ca1\u8dd1\u8fc7\uff09");
+    }
+    lastSig = sig;
+    firstRun = false;
+  }
+
+  function check(){
+    fetch("/api/macro/version", {cache:"no-store"}).then(function(r){ return r.json(); }).then(render)
+      .catch(function(){ tip.className = "sync-tip"; tip.textContent = "\u7248\u672c\u68c0\u67e5\u4e0d\u53ef\u7528\uff088570 \u672a\u54cd\u5e94\uff09"; });
+  }
+
+  check();
+  setInterval(check, 60000);
 })();
 </script>
 </body>
