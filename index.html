@@ -24,6 +24,10 @@
   .stamp b{color:var(--accent);font-weight:600;}
   .stale-banner{margin-top:14px;padding:10px 14px;border:1px solid rgba(240,180,41,.45);border-left:3px solid #f0b429;border-radius:8px;background:rgba(240,180,41,.07);color:#d8c08a;font-size:12.5px;line-height:1.65;}
   .stale-banner b{color:#f0b429;font-weight:600;}
+  .sync-tip{margin-top:6px;font-size:11.5px;color:var(--sub);text-align:right;line-height:1.5;}
+  .sync-tip.good{color:#4ade80;}
+  .sync-tip.bad{color:#ff6b60;font-weight:600;}
+  .sync-tip.warn{color:#f0b429;}
   /* Tab */
   .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-top:16px;border-bottom:1px solid var(--border);}
   .tab{display:inline-block;padding:9px 18px;font-size:13.5px;font-weight:600;color:var(--sub);text-decoration:none;border-radius:10px 10px 0 0;border:1px solid transparent;border-bottom:none;cursor:pointer;user-select:none;}
@@ -178,6 +182,7 @@
     </div>
     <div class="stamp" id="stampBox">加载中…</div>
   </header>
+  <div class="sync-tip" id="syncTip"></div>
 
   <!-- ===== Tab 导航 ===== -->
   <div class="stale-banner" id="staleBanner" style="display:none"></div>
@@ -1452,6 +1457,28 @@
   if(rb) rb.addEventListener("click", function(){ fetchQuotes(); });
   route();
   (function(){ var crd=document.getElementById("coreRateD"); if(!crd){return;} var m=document.getElementById("sec34")||document.getElementById("sec33"); if(m){ var d=m.getBoundingClientRect().top-crd.getBoundingClientRect().top; crd.scrollTop=crd.scrollTop+d-2; } else { crd.scrollTop=crd.scrollHeight; } })();
+})();
+</script>
+<script>
+(function(){
+  var tip = document.getElementById("syncTip");
+  if(!tip) return;
+  fetch("/api/macro/version", {cache:"no-store"}).then(function(r){ return r.json(); }).then(function(d){
+    var l = d.local_now || d.local || "?", rm = d.remote || "?";
+    if(d.behind && d.behind > 0){
+      tip.className = "sync-tip bad";
+      tip.textContent = "⚠ 仓库已有新版（"+rm+"），本地仍是 "+l+"，落后 "+d.behind+" 个提交 —— 本页内容不是最新的，等下一次同步（每 10 分钟）或手动 git pull";
+    } else if(d.ok === true){
+      tip.className = "sync-tip good";
+      tip.textContent = "✓ 已与仓库同步 · "+(d.local_now||l)+(d.pulled?"（本轮刚拉取）":"")+(d.ts?" · 校验 "+d.ts:"");
+    } else if(d.ok === false){
+      tip.className = "sync-tip warn";
+      tip.textContent = "同步异常："+(d.msg||"未知")+(d.behind?("（仓库领先 "+d.behind+" 个提交）"):"");
+    } else {
+      tip.className = "sync-tip";
+      tip.textContent = "同步状态未知"+(d.msg?("："+d.msg):"（同步任务还没跑过）");
+    }
+  }).catch(function(){ tip.className = "sync-tip"; tip.textContent = "版本检查不可用（8570 未响应）"; });
 })();
 </script>
 </body>
